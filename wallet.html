@@ -214,16 +214,10 @@
             if (result.data) {
                 wallet = result.data;
             } else {
-                // 自动创建钱包
-                var insertResult = await db.from('wallets').insert([{
-                    user_id: currentUser.id,
-                    balance: 0,
-                    frozen_balance: 0,
-                    total_income: 0,
-                    total_expense: 0
-                }]).select().single();
-                if (insertResult.data) {
-                    wallet = insertResult.data;
+                // 钱包只能由受控 RPC 初始化，浏览器不得直接写余额表。
+                var ensureResult = await db.rpc('ensure_my_wallet');
+                if (ensureResult.data) {
+                    wallet = ensureResult.data;
                 } else {
                     showToast('钱包初始化失败');
                     return;
@@ -295,18 +289,17 @@
             var uid = currentUser.id.replace(/-/g, '').slice(-6).toUpperCase();
             var remarkCode = 'CY-' + uid + '-' + amount;
 
-            // 写入一条"待审核"充值记录（使用 deposit 类型，description 标注为充值）
+            // 充值申请由受控 RPC 创建，浏览器不得直接写账本。
             try {
-                await db.from('wallet_transactions').insert([{
-                    wallet_id: wallet.id,
-                    user_id: currentUser.id,
-                    amount: amount,
-                    balance_after: parseFloat(wallet.balance),
-                    type: 'deposit',
-                    description: '充值申请 ' + remarkCode + '（待审核）'
-                }]);
+                var rechargeResult = await db.rpc('submit_recharge_request', { p_amount: amount });
+                if (rechargeResult.error || !rechargeResult.data || !rechargeResult.data.success) {
+                    throw rechargeResult.error || new Error(rechargeResult.data?.error || '充值申请失败');
+                }
+                remarkCode = rechargeResult.data.remark_code || remarkCode;
             } catch(e) {
                 console.error('记录充值申请失败', e);
+                showToast('充值申请失败，请稍后重试', 3000);
+                return;
             }
 
             closeModal();

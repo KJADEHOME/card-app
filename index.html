@@ -452,7 +452,9 @@
     </div>
 
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
-    <script src="risk-control.js"></script>
+    <script src="js/risk-control.js"></script>
+    <script src="js/ai-recognition.js"></script>
+    <script src="js/image-preprocessing.js"></script>
     <script>
         const SUPABASE_URL = 'https://xybpcsmjjcnkjwfsuder.supabase.co';
         const db = window.supabase.createClient(SUPABASE_URL, 'sb_publishable_DqgJ_yvf_q8IpAJ8xlMbYQ_a0sotaD7');
@@ -477,6 +479,7 @@
                 nav_explore: '探索',
                 nav_messages: '消息',
                 nav_profile: '我的',
+                nav_dashboard: '看板',
                 result_count: '共 {n} 个',
                 scan_title: '拍照识卡',
                 scan_hint: '将卡片对准框内',
@@ -532,6 +535,7 @@
                 nav_explore: 'Explore',
                 nav_messages: 'Chat',
                 nav_profile: 'Me',
+                nav_dashboard: 'Dashboard',
                 result_count: '{n} results',
                 scan_title: 'Scan Card',
                 scan_hint: 'Position card within the frame',
@@ -587,6 +591,7 @@
         let aiPreviewUrl = '';
         let aiDetectedImageHash = null;     // SHA256 for dedup
         let aiDetectedConfidence = 0;       // AI confidence 0~1
+        let aiRecognitionMetadata = {};
         let aiScanStatus = 'success';       // success | partial | failed
         let aiCardType = '';                // TCG | NON_TCG | UNKNOWN | ERROR
         let aiSuggestedCards = [];          // AI suggested card names
@@ -809,21 +814,18 @@
             const file = event.target.files[0];
             if (!file) return;
 
-            // SH-004: Front-end pre-check
-            const ALLOWED_MIME = ['image/jpeg', 'image/png', 'image/webp'];
-            const MAX_SIZE = 5 * 1024 * 1024; // 5MB
-
-            if (file.size === 0) {
+            const validation = AIRecognition.validateImageMetadata({ type: file.type, size: file.size });
+            if (validation.code === 'EMPTY_FILE') {
                 alert('文件为空，请重新选择');
                 event.target.value = '';
                 return;
             }
-            if (file.size > MAX_SIZE) {
+            if (validation.code === 'SIZE_EXCEEDED') {
                 alert('图片不能超过5MB，请压缩后重新上传');
                 event.target.value = '';
                 return;
             }
-            if (!ALLOWED_MIME.includes(file.type)) {
+            if (validation.code === 'MIME_BLOCKED') {
                 alert('仅支持 JPG/PNG/WebP 格式，不支持 ' + (file.type || '未知格式'));
                 event.target.value = '';
                 return;
@@ -832,7 +834,16 @@
             document.getElementById('cameraModal').classList.remove('show');
             if (cameraStream) { cameraStream.getTracks().forEach(t => t.stop()); cameraStream = null; }
             const reader = new FileReader();
-            reader.onload = function(e) {
+            reader.onerror = function() {
+                renderScanFailure('图片读取失败，请重新选择或手动录入', null);
+            };
+            reader.onload = async function(e) {
+                const bytes = new Uint8Array(await file.slice(0, 12).arrayBuffer());
+                const contentValidation = AIRecognition.validateImageMetadata({ type: file.type, size: file.size, bytes });
+                if (!contentValidation.valid) {
+                    renderScanFailure('图片内容与文件格式不一致，请上传真实 JPG/PNG/WebP 图片', e.target.result);
+                    return;
+                }
                 const base64 = e.target.result.split(',')[1];
                 processScanResult(base64, e.target.result);
             };
@@ -848,22 +859,36 @@
             panel.classList.add('show');
 
             try {
+                let scanPayload = { image: base64Image };
+                if (window.AIImagePreprocessing && previewUrl) {
+                    try {
+                        const prepared = await AIImagePreprocessing.preprocessImageDataUrl(previewUrl);
+                        scanPayload = {
+                            image: prepared.image.split(',')[1],
+                            regions: prepared.regions,
+                            ocr_text: prepared.ocrText,
+                            barcodes: prepared.barcodes,
+                            preprocessing: prepared.preprocessing
+                        };
+                    } catch (preprocessError) {
+                        console.warn('[AI Scan] preprocessing fallback:', preprocessError.message);
+                    }
+                }
                 // Get user session for risk control headers
                 const { data: { session } } = await db.auth.getSession();
+                if (!session || !session.access_token) {
+                    throw new Error('请先登录后使用 AI 识卡；也可继续手动录入');
+                }
                 const scanHeaders = {
                     'Content-Type': 'application/json',
-                    'Authorization': 'Bearer sb_publishable_DqgJ_yvf_q8IpAJ8xlMbYQ_a0sotaD7',
+                    'Authorization': 'Bearer ' + session.access_token,
                     'apikey': 'sb_publishable_DqgJ_yvf_q8IpAJ8xlMbYQ_a0sotaD7'
                 };
-                if (session) {
-                    scanHeaders['X-User-Id'] = session.user.id;
-                    scanHeaders['X-Timestamp'] = String(Math.floor(Date.now() / 1000));
-                }
 
                 const response = await fetch(SUPABASE_URL + '/functions/v1/ai-scan', {
                     method: 'POST',
                     headers: scanHeaders,
-                    body: JSON.stringify({ image: base64Image })
+                    body: JSON.stringify(scanPayload)
                 });
                 const result = await response.json();
 
@@ -883,11 +908,12 @@
                 }
                 if (!response.ok || result.error) throw new Error(result.error || t('ai_error'));
 
-                const data = result.data || {};
+                const data = AIRecognition.normalizeResult(result.data || {});
+                aiRecognitionMetadata = data;
                 const cardType = data.card_type || 'UNKNOWN';
                 // Support both v3 (no status field) and v4 (with status field)
                 // v3 fallback: infer status from card_type and confidence
-                const scanStatus = data.status || (cardType === 'TCG' && (data.confidence || 0) >= 0.5 ? 'success' : cardType === 'NON_TCG' ? 'partial' : 'failed');
+                const scanStatus = data.status || (cardType === 'TCG' && (data.confidence || 0) >= 0.5 ? 'success' : ['NON_TCG', 'ACCESSORY'].includes(cardType) ? 'partial' : 'failed');
                 aiDetectedImageHash = data.image_hash || null;
                 aiPreviewUrl = previewUrl || '';
                 aiCardType = cardType;
@@ -952,9 +978,13 @@
                             <button class="ai-action-btn" style="background:linear-gradient(135deg,#F5A623,#FF8C00);color:white;" onclick="addToCollection()">⭐ 收藏</button>
                             <button class="ai-action-btn" style="background:linear-gradient(135deg,#667eea,#764ba2);color:white;" onclick="shareToCommunity()">🌍 分享</button>
                         </div>`;
-                    fetchCardPrice(aiDetectedName, aiDetectedSeries);
+                    if (data.lowValueCommon) {
+                        document.getElementById('aiPriceCard').innerHTML = '<div class="ai-price-label">Basic Energy / Common</div><div style="color:#777;font-size:14px;">Low-value common card; deep price lookup skipped.</div>';
+                    } else {
+                        fetchCardPrice(aiDetectedName, aiDetectedSeries, data);
+                    }
 
-                } else if (scanStatus === 'partial' || cardType === 'NON_TCG') {
+                } else if (scanStatus === 'partial' || ['NON_TCG', 'ACCESSORY'].includes(cardType)) {
                     // ——— PARTIAL: NON_TCG or low-confidence — needs manual confirmation ———
                     renderNonTcgResult(data, previewUrl, content);
                 } else {
@@ -987,19 +1017,44 @@
             }
         }
 
-        async function fetchCardPrice(name, series) {
+        function renderScanFailure(message, previewUrl) {
+            aiScanStatus = 'failed';
+            aiCardType = 'ERROR';
+            aiScanReason = message;
+            aiPreviewUrl = previewUrl || '';
+            const panel = document.getElementById('aiResultPanel');
+            panel.classList.add('show');
+            renderUnknownResult({ reason: message }, aiPreviewUrl, document.getElementById('aiPanelContent'));
+        }
+
+        async function fetchCardPrice(name, series, recognition = {}) {
             const card = document.getElementById('aiPriceCard');
             if (!card) return;
             try {
+                const { data: { session } } = await db.auth.getSession();
+                if (!session?.access_token) {
+                    card.innerHTML = `<div class="ai-price-label">${t('ai_price_title')}</div><div style="color:#999;font-size:14px;">${t('ai_price_none')}</div>`;
+                    return;
+                }
                 const market = currentLang === 'zh' ? 'CN' : 'US';
                 const resp = await fetch(SUPABASE_URL + '/functions/v1/card-price', {
                     method: 'POST',
                     headers: {
                         'Content-Type': 'application/json',
-                        'Authorization': 'Bearer sb_publishable_DqgJ_yvf_q8IpAJ8xlMbYQ_a0sotaD7',
+                        'Authorization': 'Bearer ' + session.access_token,
                         'apikey': 'sb_publishable_DqgJ_yvf_q8IpAJ8xlMbYQ_a0sotaD7'
                     },
-                    body: JSON.stringify({ name, series, market })
+                    body: JSON.stringify({
+                        name, series, market,
+                        productCode: recognition.set_code || recognition.barcode || '',
+                        region: recognition.region || market,
+                        edition: recognition.edition || 'Unknown',
+                        isFirstEdition: recognition.isFirstEdition === true,
+                        packagingType: recognition.packagingType || 'card',
+                        packagingLevel: recognition.packagingLevel || 'single',
+                        multiplier: recognition.multiplier || 1,
+                        priceLookupKey: recognition.price_lookup_key || ''
+                    })
                 });
                 const result = await resp.json();
                 if (!result.success || !result.data || (result.data.message && !result.data.pricing)) {
@@ -1103,24 +1158,52 @@
                 const ab = new ArrayBuffer(byteStr.length);
                 const ia = new Uint8Array(ab);
                 for (let i = 0; i < byteStr.length; i++) ia[i] = byteStr.charCodeAt(i);
-                const blob = new Blob([ab], { type: 'image/jpeg' });
-                const fileName = `${userId}/${Date.now()}_${Math.random().toString(36).slice(2, 8)}.jpg`;
+                const mimeMatch = previewUrl.match(/^data:(image\/(?:jpeg|png|webp));base64,/i);
+                const contentType = mimeMatch ? mimeMatch[1].toLowerCase() : 'image/jpeg';
+                const extension = contentType === 'image/png' ? 'png' : contentType === 'image/webp' ? 'webp' : 'jpg';
+                const blob = new Blob([ab], { type: contentType });
+                const fileName = `${userId}/${Date.now()}_${Math.random().toString(36).slice(2, 8)}.${extension}`;
                 const { data: uploadData, error: uploadErr } = await db.storage
                     .from('card-scans')
-                    .upload(fileName, blob, { contentType: 'image/jpeg', upsert: false });
+                    .upload(fileName, blob, { contentType, upsert: false });
                 if (!uploadErr && uploadData) {
                     const { data: urlData } = db.storage.from('card-scans').getPublicUrl(fileName);
                     if (urlData && urlData.publicUrl) return urlData.publicUrl;
                 }
             } catch (e) { console.warn('[Storage] upload failed:', e.message); }
-            return previewUrl; // fallback to base64
+            return null;
         }
 
         // 统一入库 — TCG自动收藏
+        function requestCollectionQuantity(defaultQuantity = 1) {
+            const raw = prompt('How many identical items are being added? (1-1000)', String(defaultQuantity));
+            if (raw === null) return null;
+            const quantity = Number(raw);
+            if (!Number.isInteger(quantity) || quantity < 1 || quantity > 1000) {
+                alert('Quantity must be a whole number between 1 and 1000.');
+                return null;
+            }
+            return quantity;
+        }
+
+        function recognitionInventoryParams(quantity) {
+            const data = aiRecognitionMetadata || {};
+            return {
+                p_quantity: quantity,
+                p_product_code: data.set_code || data.barcode || '',
+                p_region: data.region || 'UNKNOWN',
+                p_edition: data.edition || 'Unknown',
+                p_is_first_edition: data.isFirstEdition === true,
+                p_packaging_type: data.packagingType || 'card'
+            };
+        }
+
         async function addToCollection() {
             const price = prompt(`将「${aiDetectedName}」加入收藏夹\n\n请输入入手价（元）：`, '');
             if (price === null) return;
             const purchasePrice = parseFloat(price);
+            const quantity = requestCollectionQuantity(1);
+            if (quantity === null) return;
             if (isNaN(purchasePrice) || purchasePrice <= 0) { alert('请输入有效的价格'); return; }
 
             showToast('⏳ 正在添加...');
@@ -1130,7 +1213,7 @@
 
                 const storageUrl = await uploadImageToStorage(aiPreviewUrl, session.user.id);
 
-                const { data: result, error } = await db.rpc('complete_card_entry', {
+                const { data: result, error } = await db.rpc('complete_card_entry_with_quantity', {
                     p_user_id: session.user.id,
                     p_card_name: aiDetectedName,
                     p_series: aiDetectedSeries,
@@ -1147,7 +1230,8 @@
                     p_confidence: aiDetectedConfidence,
                     p_suggested_cards: aiSuggestedCards,
                     p_ai_reason: aiScanReason,
-                    p_ai_failed: false
+                    p_ai_failed: false,
+                    ...recognitionInventoryParams(quantity)
                 });
 
                 if (error) throw new Error('入库失败：' + error.message);
@@ -1172,6 +1256,8 @@
             if (!game) { showToast('请输入游戏/系列'); return; }
 
             const priceStr = prompt(`确认将「${name} (${game})」加入资产\n\n请输入入手价（元）:`, '0');
+            const quantity = requestCollectionQuantity(1);
+            if (quantity === null) return;
             if (priceStr === null) return;
             const price = parseFloat(priceStr) || 0;
 
@@ -1182,7 +1268,7 @@
 
                 const storageUrl = await uploadImageToStorage(aiPreviewUrl, session.user.id);
 
-                const { data: result, error } = await db.rpc('complete_card_entry', {
+                const { data: result, error } = await db.rpc('complete_card_entry_with_quantity', {
                     p_user_id: session.user.id,
                     p_card_name: name,
                     p_series: game,
@@ -1199,7 +1285,8 @@
                     p_confidence: pendingScanData?.confidence || 0,
                     p_suggested_cards: pendingScanData?.suggested_cards || [],
                     p_ai_reason: pendingScanData?.reason || '',
-                    p_ai_failed: false
+                    p_ai_failed: false,
+                    ...recognitionInventoryParams(quantity)
                 });
 
                 if (error) throw new Error('入库失败：' + error.message);
@@ -1225,6 +1312,8 @@
             if (!name) { showToast('请输入卡牌名称'); return; }
             if (!game) { showToast('请输入游戏/系列'); return; }
 
+            const quantity = requestCollectionQuantity(1);
+            if (quantity === null) return;
             showToast('⏳ 正在录入...');
             try {
                 const { data: { session } } = await db.auth.getSession();
@@ -1235,7 +1324,7 @@
                 // AI失败时手动录入：source=FALLBACK, 不扣积分
                 const isAiFailed = (aiScanStatus === 'failed' || aiCardType === 'ERROR' || aiCardType === 'UNKNOWN');
 
-                const { data: result, error } = await db.rpc('complete_card_entry', {
+                const { data: result, error } = await db.rpc('complete_card_entry_with_quantity', {
                     p_user_id: session.user.id,
                     p_card_name: name,
                     p_series: game,
@@ -1252,6 +1341,7 @@
                     p_confidence: aiDetectedConfidence || 0,
                     p_suggested_cards: aiSuggestedCards || [],
                     p_ai_reason: aiScanReason || '',
+                    ...recognitionInventoryParams(quantity),
                     p_ai_failed: isAiFailed  // AI失败时不扣积分
                 });
 
@@ -1350,11 +1440,11 @@
             aiDetectedConfidence = data.confidence || 0;
             const confPct = (aiDetectedConfidence * 100).toFixed(0);
             const suggestCards = data.suggested_cards || [];
-            const reason = data.reason || '';
+            const reason = data.accessory_prompt || data.reason || '';
 
             // 存储供后续确认使用
             pendingScanData = {
-                type: 'NON_TCG',
+                type: data.card_type || 'NON_TCG',
                 card_name: aiDetectedName,
                 game: aiDetectedSeries,
                 confidence: aiDetectedConfidence,

@@ -108,39 +108,23 @@
         </div>
     </div>
 
+    <script src="js/risk-control.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+    <script src="js/admin-auth.js"></script>
     <script>
-        const db = window.supabase.createClient('https://xybpcsmjjcnkjwfsuder.supabase.co', 'sb_publishable_DqgJ_yvf_q8IpAJ8xlMbYQ_a0sotaD7');
-        
-        // 管理员UID（只有这个用户能访问管理后台）
-        // 从本地存储获取，或使用预设值
-        const getAdminUid = () => localStorage.getItem('adminUid') || '';
-        
-        // 检查是否是管理员
-        async function checkAdmin() {
-            const { data: { user } } = await db.auth.getUser();
-            
-            if (!user) {
-                localStorage.setItem('redirectAfterLogin', window.location.href);
-                alert('请先登录');
-                window.location.href = 'login.html';
-                return false;
-            }
-            
-            const adminUid = getAdminUid();
-            if (adminUid && user.id !== adminUid) {
-                alert('您没有权限访问管理后台');
-                window.location.href = 'index.html';
-                return false;
-            }
-            
-            return true;
+        // Fail-closed: RiskControl 必须存在
+        if (!window.RiskControl || !RiskControl.escapeHtml) {
+            document.body.innerHTML = '<div style="text-align:center;padding:60px;color:#f44336;font-size:16px;">安全模块加载失败，页面已停止渲染。<br>请检查网络或刷新重试。</div>';
+            throw new Error('RiskControl module not loaded - refusing to render');
         }
-        
-        // 加载数据
+        const escapeHtml = RiskControl.escapeHtml;
+
+        const db = AdminAuth.getSupabaseClient();
+
+        // 加载数据 — 必须先通过管理员认证
         async function loadData() {
-            const isAdmin = await checkAdmin();
-            if (!isAdmin) return;
+            const adminCtx = await AdminAuth.requireAdmin();
+            if (!adminCtx) return; // 已跳转
             
             await Promise.all([
                 loadStats(),
@@ -200,12 +184,12 @@
                     <tbody>
                         ${data.map(item => `
                             <tr>
-                                <td>${item.name}</td>
+                                <td>${escapeHtml(item.name)}</td>
                                 <td><span class="badge ${item.type === 'sell' ? 'badge-sell' : 'badge-buy'}">${item.type === 'sell' ? '出售' : '求购'}</span></td>
-                                <td>¥${item.price}</td>
-                                <td><span class="badge ${item.status === 'active' ? 'badge-active' : 'badge-cancelled'}">${item.status === 'active' ? '在售' : item.status}</span></td>
+                                <td>¥${escapeHtml(String(item.price))}</td>
+                                <td><span class="badge ${item.status === 'active' ? 'badge-active' : 'badge-cancelled'}">${item.status === 'active' ? '在售' : escapeHtml(item.status)}</span></td>
                                 <td>${new Date(item.created_at).toLocaleString('zh-CN')}</td>
-                                <td>${(item.seller_id || '').substring(0, 8)}</td>
+                                <td>${escapeHtml((item.seller_id || '').substring(0, 8))}</td>
                             </tr>
                         `).join('')}
                     </tbody>
@@ -240,8 +224,8 @@
                     <tbody>
                         ${data.map(item => `
                             <tr>
-                                <td>${(item.id || '').substring(0, 12)}...</td>
-                                <td>${item.username || '未设置'}</td>
+                                <td>${escapeHtml((item.id || '').substring(0, 12))}...</td>
+                                <td>${escapeHtml(item.username || '未设置')}</td>
                                 <td>${new Date(item.created_at).toLocaleString('zh-CN')}</td>
                             </tr>
                         `).join('')}
@@ -250,28 +234,8 @@
             `;
         }
         
-        // 页面加载
+        // 页面加载 — 统一管理员认证
         window.addEventListener('load', async () => {
-            // 检查是否设置了管理员
-            if (!getAdminUid()) {
-                const { data: { user } } = await db.auth.getUser();
-                if (user) {
-                    // 保存当前页面URL，登录后返回
-                    localStorage.setItem('redirectAfterLogin', window.location.href);
-                    const setAsAdmin = confirm('首次访问管理后台，是否将当前账号设为管理员？\n\n您的用户ID:\n' + user.id + '\n\n点击确定设为管理员，取消则返回首页。');
-                    if (setAsAdmin) {
-                        localStorage.setItem('adminUid', user.id);
-                        alert('已设为管理员！请刷新页面。');
-                        location.reload();
-                    } else {
-                        window.location.href = 'index.html';
-                    }
-                } else {
-                    alert('请先登录');
-                    window.location.href = 'login.html';
-                }
-            }
-            
             loadData();
         });
     </script>

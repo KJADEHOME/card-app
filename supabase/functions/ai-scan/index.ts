@@ -1,4 +1,10 @@
 // ai-scan Edge Function v4 — Fallback-First Edition
+import {
+  adminApiHeaders,
+  resolvePublishableApiKey,
+  resolveSecretApiKey,
+} from "../_shared/supabase-api-keys.mjs";
+import { recognizeWithGemini, toClientRecognition } from "./gemini-recognition.mjs";
 // Core principle: AI failure is NEVER a dead end.
 // Returns status: "success" | "partial" | "failed" so frontend always has a path.
 // Pure JavaScript (no TypeScript imports) — runs on Deno
@@ -6,7 +12,8 @@
 
 const GEMINI_API_KEY = Deno.env.get("GEMINI_API_KEY") || "";
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") || "https://xybpcsmjjcnkjwfsuder.supabase.co";
-const SB_SERVICE_KEY = Deno.env.get("SB_SERVICE_ROLE_KEY") || "";
+const SB_SERVICE_KEY = resolveSecretApiKey();
+const SUPABASE_ANON_KEY = resolvePublishableApiKey();
 
 const MODEL_NAME = "gemini-2.5-flash";
 const FALLBACK_MODEL_NAME = "gemini-2.5-flash-lite";
@@ -18,7 +25,7 @@ const ESTIMATED_COST_CNY = 0.0; // Gemini free tier — $0 cost
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
-  "Access-Control-Allow-Headers": "Content-Type, Authorization, apikey, X-User-Id, X-Timestamp",
+  "Access-Control-Allow-Headers": "Content-Type, Authorization, apikey",
 };
 
 function jsonResponse(body, status) {
@@ -26,6 +33,30 @@ function jsonResponse(body, status) {
     status: status || 200,
     headers: { ...corsHeaders, "Content-Type": "application/json; charset=utf-8" },
   });
+}
+
+async function authenticateRequest(req) {
+  const authHeader = (req.headers.get("Authorization") || "").trim();
+  if (!authHeader) return { ok: false, error: "Authentication required" };
+  const bearerMatch = authHeader.match(/^Bearer +([^ ]+)$/i);
+  if (!bearerMatch) return { ok: false, error: "Invalid or expired session" };
+  if (!SUPABASE_ANON_KEY) {
+    console.error("[ai-scan] SUPABASE_ANON_KEY is not configured");
+    return { ok: false, error: "Authentication unavailable" };
+  }
+  try {
+    const response = await fetch(SUPABASE_URL + "/auth/v1/user", {
+      headers: { Authorization: "Bearer " + bearerMatch[1], apikey: SUPABASE_ANON_KEY },
+    });
+    if (!response.ok) return { ok: false, error: "Invalid or expired session" };
+    const user = await response.json();
+    return user && typeof user.id === "string" && user.id
+      ? { ok: true, userId: user.id }
+      : { ok: false, error: "Invalid or expired session" };
+  } catch (error) {
+    console.error("[ai-scan] JWT verification failed:", error?.message || "request failed");
+    return { ok: false, error: "Invalid or expired session" };
+  }
 }
 
 // ============================================================
@@ -150,11 +181,7 @@ async function callRPC(functionName, params) {
   try {
     const resp = await fetch(`${SUPABASE_URL}/rest/v1/rpc/${functionName}`, {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "apikey": SB_SERVICE_KEY,
-        "Authorization": `Bearer ${SB_SERVICE_KEY}`,
-      },
+      headers: { "Content-Type": "application/json", ...adminApiHeaders(SB_SERVICE_KEY) },
       body: JSON.stringify(params),
     });
     return await resp.json();
@@ -206,6 +233,10 @@ Deno.serve(async (req) => {
   }
 
   try {
+    const auth = await authenticateRequest(req);
+    if (!auth.ok) return jsonResponse({ success: false, error: auth.error }, 401);
+    const userId = auth.userId;
+
     let body;
     try {
       body = await req.json();
@@ -213,8 +244,7 @@ Deno.serve(async (req) => {
       return jsonResponse({ success: false, error: "invalid JSON body" }, 400);
     }
 
-    const userId = req.headers.get("X-User-Id") || body.user_id || "";
-    const timestamp = req.headers.get("X-Timestamp") || body.timestamp || "";
+    const timestamp = String(Math.floor(Date.now() / 1000));
 
     // Timestamp validation
     if (!validateTimestamp(timestamp)) {
@@ -330,159 +360,56 @@ Deno.serve(async (req) => {
     }
 
     // ============================================================
-    // Step 4: Clean and prepare image for Gemini
+    // Step 4: Normalize request metadata and run OCR-first Gemini routing
     // ============================================================
-    let cleanBase64 = image;
-    if (image.includes(",")) {
-      cleanBase64 = image.split(",")[1] || image;
-    }
-    // Use validated MIME from security check (replaces old prefix-guessing logic)
+    let cleanBase64 = image.includes(",") ? (image.split(",")[1] || image) : image;
     const mimeType = validatedMimeType;
-
-    // ============================================================
-    // Step 5: Call Gemini API (with fallback on failure)
-    // ============================================================
-    console.log("[ai-scan] Calling Gemini API...");
-
-    const geminiReq = {
-      contents: [{
-        parts: [
-          { text: CLASSIFICATION_PROMPT },
-          { inline_data: { mime_type: mimeType, data: cleanBase64 } }
-        ]
-      }],
-      generationConfig: {
-        temperature: 0.1,
-        maxOutputTokens: 1000,
-        response_mime_type: "application/json",
-        response_schema: {
-          type: "object",
-          properties: {
-            type: { type: "string", enum: ["TCG", "NON_TCG", "UNKNOWN"] },
-            confidence: { type: "number" },
-            card_name: { type: "string" },
-            game: { type: "string" },
-            suggested_cards: { type: "array", items: { type: "string" } },
-            reason: { type: "string" }
-          },
-          required: ["type", "confidence", "card_name", "game"]
-        }
-      }
+    const safeRegions = [];
+    for (const region of (Array.isArray(body.regions) ? body.regions.slice(0, 3) : [])) {
+      if (!region || typeof region.image !== "string" || region.image.length > 1_500_000) continue;
+      const regionCheck = validateImageSecurity(region.image);
+      if (!regionCheck.ok) continue;
+      safeRegions.push({ name: String(region.name || "roi").slice(0, 30), image: region.image, mimeType: regionCheck.declaredMime });
+    }
+    const ocrText = typeof body.ocr_text === "string" ? body.ocr_text.slice(0, 5000) : "";
+    const barcodes = (Array.isArray(body.barcodes) ? body.barcodes : [])
+      .map(value => String(value || "").replace(/\D/g, "").slice(0, 20)).filter(Boolean).slice(0, 5);
+    const rawPreprocessing = body.preprocessing && typeof body.preprocessing === "object" ? body.preprocessing : {};
+    const preprocessing = {
+      rotationDegrees: [0, 90, 180, 270].includes(Number(rawPreprocessing.rotationDegrees)) ? Number(rawPreprocessing.rotationDegrees) : 0,
+      orientationConfidence: Math.max(0, Math.min(1, Number(rawPreprocessing.orientationConfidence) || 0)),
+      boundaryConfidence: Math.max(0, Math.min(1, Number(rawPreprocessing.boundaryConfidence) || 0)),
     };
 
-    let geminiData = null;
-    let aiError = null;
-
-    async function tryGeminiModel(modelName) {
-      console.log(`[ai-scan] Calling Gemini API: ${modelName}`);
-      const res = await fetch(getGeminiEndpoint(modelName), {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(geminiReq),
-      });
-      if (!res.ok) {
-        const errText = await res.text();
-        console.error(`[ai-scan] Gemini API error (${modelName}):`, res.status, errText);
-        return { ok: false, status: res.status, error: errText.substring(0, 300) };
-      }
-      return { ok: true, data: await res.json() };
-    }
-
+    let pipeline;
     try {
-      // Try primary model first
-      let result = await tryGeminiModel(MODEL_NAME);
-
-      // If primary hits rate limit, try fallback model (often has higher quota)
-      if (!result.ok && result.status === 429 && FALLBACK_MODEL_NAME) {
-        console.log(`[ai-scan] Primary model rate limited, trying ${FALLBACK_MODEL_NAME}`);
-        result = await tryGeminiModel(FALLBACK_MODEL_NAME);
-      }
-
-      if (result.ok) {
-        geminiData = result.data;
-        console.log("[ai-scan] Gemini response received");
-      } else {
-        aiError = "Gemini API error " + result.status + ": " + result.error;
-      }
-    } catch (fetchErr) {
-      console.error("[ai-scan] Gemini fetch failed:", fetchErr.message);
-      aiError = fetchErr.message;
+      pipeline = await recognizeWithGemini({ apiKey: GEMINI_API_KEY, modelName: MODEL_NAME,
+        fallbackModelName: FALLBACK_MODEL_NAME, mimeType, imageBase64: cleanBase64,
+        regions: safeRegions, ocrText, barcodes, preprocessing });
+    } catch (error) {
+      pipeline = { ok: false, error: error?.message || "Gemini request failed", usage: {} };
     }
 
-    // ============================================================
-    // Step 6: Parse Gemini response (or use fallback on failure)
-    // ============================================================
-    let classification = {
-      type: "UNKNOWN",
-      confidence: 0.0,
-      card_name: "",
-      game: "",
-      suggested_cards: [],
-      reason: "AI未能识别此卡牌"
-    };
+    let classification;
+    let aiStatus = "failed";
 
-    let aiStatus = "failed"; // default to failed — upgrade if we get good data
-
-    if (geminiData) {
-      const rawText = geminiData.candidates?.[0]?.content?.parts?.[0]?.text || "";
-      if (rawText) {
-        try {
-          const parsed = JSON.parse(rawText);
-          if (parsed.type && ["TCG", "NON_TCG", "UNKNOWN"].includes(parsed.type)) {
-            classification = {
-              type: parsed.type,
-              confidence: Number(parsed.confidence) || 0,
-              card_name: String(parsed.card_name || "").trim(),
-              game: String(parsed.game || "").trim(),
-              suggested_cards: Array.isArray(parsed.suggested_cards) ? parsed.suggested_cards.slice(0, 3) : [],
-              reason: String(parsed.reason || "无").trim()
-            };
-            // Determine status based on classification quality
-            if (classification.type === "TCG" && classification.confidence >= 0.5) {
-              aiStatus = "success";
-            } else if (classification.type === "NON_TCG" || (classification.type === "TCG" && classification.confidence < 0.5)) {
-              aiStatus = "partial";
-            } else {
-              aiStatus = "failed";
-            }
-          }
-        } catch (parseErr) {
-          console.error("[ai-scan] JSON parse error, raw:", rawText.substring(0, 300));
-          // Fallback: try extracting JSON from text
-          const jsonMatch = rawText.match(/\{[\s\S]*\}/);
-          if (jsonMatch) {
-            try {
-              const parsed = JSON.parse(jsonMatch[0]);
-              if (parsed.type && ["TCG", "NON_TCG", "UNKNOWN"].includes(parsed.type)) {
-                classification.type = parsed.type;
-                classification.confidence = Number(parsed.confidence) || 0;
-                classification.card_name = String(parsed.card_name || "").trim();
-                classification.game = String(parsed.game || "").trim();
-                classification.suggested_cards = Array.isArray(parsed.suggested_cards) ? parsed.suggested_cards.slice(0, 3) : [];
-                classification.reason = String(parsed.reason || "无").trim();
-                if (classification.type === "TCG" && classification.confidence >= 0.5) {
-                  aiStatus = "success";
-                } else if (classification.type === "NON_TCG") {
-                  aiStatus = "partial";
-                } else {
-                  aiStatus = "failed";
-                }
-              }
-            } catch (e2) { /* use default failed status */ }
-          }
-        }
-      }
+    const geminiData = { usageMetadata: pipeline.usage || {} };
+    if (pipeline.ok) {
+      classification = toClientRecognition(pipeline.result, preprocessing);
+      if (classification.type === "TCG" && classification.confidence >= 0.5) aiStatus = "success";
+      else if (["NON_TCG", "ACCESSORY"].includes(classification.type)) aiStatus = "partial";
+      console.log(`[ai-scan] Gemini route=${pipeline.usedFastPath ? "fast" : "deep"}, model=${pipeline.modelUsed || MODEL_NAME}`);
     } else {
-      // Gemini API failed entirely — set ERROR type so frontend shows manual entry
-      classification.type = "ERROR";
-      classification.reason = aiError ? "AI识别失败：" + aiError.substring(0, 100) + "。请手动录入卡牌信息。" : "AI服务暂时不可用，请手动录入卡牌信息。";
-      aiStatus = "failed";
+      console.error(`[ai-scan] ${pipeline.error || "Gemini service unavailable"}`);
+      classification = toClientRecognition({ type: "ERROR", confidence: 0, card_name: "", game: "",
+        set_code: "", rarity: "N", packagingType: "card", packagingLevel: "single",
+        region: "UNKNOWN", edition: "Unknown", isFirstEdition: false,
+        recognitionTier: "unknown", suggested_cards: [], reason: "AI recognition failed. Please enter item details manually." }, preprocessing);
     }
 
-    // Cap and sanitize
     classification.confidence = Math.max(0, Math.min(1, classification.confidence));
-    classification.card_name = classification.card_name.substring(0, 100);
-    classification.game = classification.game.substring(0, 50);
+    classification.card_name = String(classification.card_name || "").slice(0, 100);
+    classification.game = String(classification.game || "").slice(0, 80);
 
     console.log(`[ai-scan] Classification: type=${classification.type}, status=${aiStatus}, confidence=${classification.confidence}, name="${classification.card_name}", game="${classification.game}"`);
 
@@ -533,6 +460,7 @@ Deno.serve(async (req) => {
     //   "failed"  → AI error or UNKNOWN, show manual entry form
     // ============================================================
     const responseData = {
+      ...classification,
       card_type: classification.type,       // TCG | NON_TCG | UNKNOWN | ERROR
       status: aiStatus,                      // success | partial | failed
       confidence: classification.confidence,

@@ -307,7 +307,7 @@
 
             // Trades count
             const { count: buyCount } = await db.from('orders').select('*', { count: 'exact', head: true }).eq('buyer_id', user.id);
-            const { count: sellCount } = await db.from('consignments').select('*', { count: 'exact', head: true }).eq('seller_id', user.id).eq('status', 'sold');
+            const { count: sellCount } = await db.from('consignments').select('id', { count: 'exact', head: true }).eq('seller_id', user.id).eq('status', 'sold');
             document.getElementById('statTrades').textContent = (buyCount || 0) + (sellCount || 0);
 
             // Points
@@ -343,13 +343,11 @@
                 return;
             }
 
-            // 直接插入 daily_checkins 表，触发器会自动处理积分
-            const { data, error } = await db.from('daily_checkins')
-                .insert([{ user_id: user.id }])
-                .select();
+            // 奖励只能由服务端签到 RPC 发放。
+            const { data, error } = await db.rpc('daily_signin', { p_user_id: user.id });
             
             if (error) {
-                if (error.message.includes('unique constraint')) {
+                if (error.message.includes('already') || error.message.includes('duplicate')) {
                     showToast('今天已经签到过了！');
                     document.getElementById('checkinCard').classList.add('done');
                 } else {
@@ -360,8 +358,12 @@
 
             document.getElementById('checkinCard').classList.add('done');
             document.getElementById('checkinBtn').textContent = '已签到 ✓';
-            document.getElementById('checkinDesc').textContent = '获得 10 积分！';
-            showToast('🎉 签到成功！获得 10 积分');
+            if (!data || !data.success) {
+                showToast(data?.error || '签到失败');
+                return;
+            }
+            document.getElementById('checkinDesc').textContent = `获得 ${data.points_awarded || 0} 积分！`;
+            showToast(`🎉 签到成功！获得 ${data.points_awarded || 0} 积分`);
             
             setTimeout(() => loadStats(), 1000);
         }
@@ -377,7 +379,7 @@
             }
 
             // Listing badge
-            const { count: lc } = await db.from('consignments').select('*', { count: 'exact', head: true })
+            const { count: lc } = await db.from('consignments').select('id', { count: 'exact', head: true })
                 .eq('seller_id', user.id).eq('status', 'active');
             if (lc > 0) {
                 document.getElementById('listingBadge').style.display = 'block';

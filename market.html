@@ -241,7 +241,7 @@
         
         async function loadConsignments() {
             let query = db.from('consignments')
-                .select('*')
+                .select('id,seller_id,card_name,card_image,series,rarity,card_category,condition,asking_price,shipping_fee,status,description,tags,created_at')
                 .eq('status', 'active');
             
             if (currentCategory) {

@@ -1,4 +1,6 @@
-*.py
+# Python source is reviewable; ignore generated artifacts only
+__pycache__/
+*.py[cod]
 deploy_payload.json
 checkins.sql
 gen_report.js
@@ -8,3 +10,14 @@ supabase/.temp/
 server/node_modules/
 server/.env
 server/.env.local
+
+# Local environment and credential files
+.env
+.env.*
+!.env.example
+*.secret
+.env.local
+
+# Local payment mock sandbox credentials and generated bundle
+scripts/payment-sandbox-secrets.json
+scripts/payment-sandbox-samples.json

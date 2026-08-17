@@ -1,0 +1,12 @@
+const fs=require('fs');
+const path=require('path');
+const assert=require('assert');
+const sql=fs.readFileSync(path.join(__dirname,'..','supabase','migrations','20260811090605_public_read_rpc_invoker_lockdown.sql'),'utf8');
+const publicReads=['get_card_price_trend','get_dashboard_trade_stats','get_hot_rising_cards','get_market_heat_index','get_market_overview','get_market_volatility_ranking','get_platform_card_list','get_price_change_events','get_shop_products','get_trending_cards'];
+for(const name of publicReads) assert(sql.includes(`public.${name}`),`missing ${name}`);
+assert.strictEqual((sql.match(/SECURITY INVOKER/g)||[]).length,10);
+for(const name of ['get_daily_growth_stats','get_locked_cards','get_market_dashboard']) assert(sql.includes(`public.${name}`));
+assert(sql.includes('FROM PUBLIC, anon, authenticated'));
+assert(sql.includes('TO service_role'));
+assert(!sql.includes('GRANT EXECUTE ON FUNCTION public.get_daily_growth_stats(integer) TO anon'));
+console.log('PASS public read RPC lockdown: 10 invoker, 3 service-only');

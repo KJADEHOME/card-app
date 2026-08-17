@@ -113,7 +113,7 @@
 
             var field = currentRole === 'buyer' ? 'buyer_id' : 'seller_id';
             var query = db.from('orders')
-                .select('*, products(title, image_url, description), consignments(card_name, card_image, card_series, card_rarity)')
+                .select('*, products(title, image_url, description), consignments(card_name, card_image, series, rarity)')
                 .eq(field, currentUser.id)
                 .order('created_at', { ascending: false })
                 .limit(50);
@@ -134,7 +134,7 @@
 
                 var name = isShop ? (prod.title || '商城商品') : (cons.card_name || o.card_name || '卡牌');
                 var imgUrl = isShop ? (prod.image_url || '') : (cons.card_image || o.card_image_url || '');
-                var meta = isShop ? (prod.description || '').substring(0, 30) : ((cons.card_series || '') + ' · ' + (cons.card_rarity || ''));
+                var meta = isShop ? (prod.description || '').substring(0, 30) : ((cons.series || '') + ' · ' + (cons.rarity || ''));
                 var bgStyle = imgUrl ? 'background-image: url(' + imgUrl + '); background-size: cover; background-position: center;' : '';
                 var orderSourceLabel = isShop ? '<span style="background:#f7931e;color:white;font-size:10px;padding:2px 6px;border-radius:4px;margin-left:4px;">商城</span>' : '<span style="background:#667eea;color:white;font-size:10px;padding:2px 6px;border-radius:4px;margin-left:4px;">市场</span>';
 
@@ -161,147 +161,30 @@
 
         async function cancelShopOrder(id) {
             if (!confirm('确定取消订单？')) return;
-            var o = await db.from('orders').select('product_id, quantity, status').eq('id', id).single();
-            if (!o.data || o.data.status !== 'pending') { alert('无法取消'); return; }
-
-            // 释放库存
-            if (o.data.product_id) {
-                await db.rpc('release_shop_order_stock', { p_order_id: id, p_product_id: o.data.product_id, p_quantity: o.data.quantity });
-            }
-
-            await db.from('orders').update({ status: 'cancelled', updated_at: new Date().toISOString() }).eq('id', id);
+            var result = await db.rpc('cancel_order', { p_order_id: id });
+            if (result.error || !result.data || !result.data.success) { alert(result.error?.message || result.data?.error || '无法取消'); return; }
             loadOrders();
         }
 
         async function payOrder(id) {
-            var o = await db.from('orders').select('*').eq('id', id).single();
-            if (!o.data) return;
-            var isShop = o.data.order_source === 'shop' || o.data.product_id;
-
-            if (isShop) {
-                // 商城订单：直接调用 pay_shop_order RPC
-                var { data: payData, error: payErr } = await db.rpc('pay_shop_order', {
-                    p_order_id: id,
-                    p_user_id: currentUser.id
-                });
-                if (payErr) { alert('支付失败: ' + payErr.message); return; }
-                if (!payData.success) { alert(payData.error); return; }
-                loadOrders();
-                return;
-            }
-
-            // 原有市场订单支付逻辑
-            // 1. 检查钱包余额
-            var walletResult = await db.from('wallets').select('*').eq('user_id', currentUser.id).single();
-            if (!walletResult.data) {
-                alert('请先开通钱包');
-                window.location.href = 'wallet.html';
-                return;
-            }
-            var walletData = walletResult.data;
-            var balance = parseFloat(walletData.balance);
-            var total = parseFloat(o.data.total_amount);
-
-            if (balance < total) {
-                var needRecharge = (total - balance).toFixed(2);
-                if (!confirm('余额不足！当前 ¥' + balance.toFixed(2) + '，还需 ¥' + needRecharge + '。\n\n前往充值？')) return;
-                window.location.href = 'wallet.html';
-                return;
-            }
-
-            if (!confirm('确认支付 ¥' + total.toFixed(2) + '？')) return;
-
-            try {
-                // 2. 扣减余额
-                var newBalance = balance - total;
-                var newExpense = parseFloat(walletData.total_expense) + total;
-                var updateWallet = await db.from('wallets').update({
-                    balance: newBalance,
-                    total_expense: newExpense
-                }).eq('id', walletData.id);
-                if (updateWallet.error) throw updateWallet.error;
-
-                // 3. 写入交易记录
-                await db.from('wallet_transactions').insert([{
-                    wallet_id: walletData.id,
-                    order_id: id,
-                    type: 'payment',
-                    amount: total,
-                    balance_after: newBalance,
-                    description: '购买「' + o.data.card_name + '」'
-                }]);
-
-                // 4. 更新订单状态
-                var { error } = await db.from('orders').update({
-                    status: 'paid',
-                    payment_at: new Date().toISOString(),
-                    payment_no: 'PAY' + Date.now(),
-                    payment_method: 'balance'
-                }).eq('id', id);
-                if (error) throw error;
-
-                // 5. 通知卖家
-                await db.from('notifications').insert([{
-                    user_id: o.data.seller_id,
-                    title: '买家已付款',
-                    content: '订单 ' + o.data.order_no + ' 已付款',
-                    type: 'order',
-                    related_id: id
-                }]);
-                loadOrders();
-            } catch (err) {
-                alert('支付失败: ' + (err.message || '请重试'));
-            }
+            var result = await db.rpc('pay_with_balance', { p_order_id: id });
+            if (result.error) { alert('支付失败: ' + result.error.message); return; }
+            if (!result.data || !result.data.success) { alert(result.data?.error || '支付失败'); return; }
+            loadOrders();
         }
 
         async function cancelOrder(id) {
             if (!confirm('确定取消？')) return;
-            var o = await db.from('orders').select('listing_id, order_no, seller_id').eq('id', id).single();
-            var { error } = await db.from('orders').update({ status: 'cancelled', cancelled_at: new Date().toISOString() }).eq('id', id);
-            if (!error) {
-                if (o.data && o.data.listing_id) await db.from('market_listings').update({ status: 'active' }).eq('id', o.data.listing_id);
-                if (o.data) await db.from('notifications').insert([{ user_id: o.data.seller_id, title: '订单已取消', content: '订单 ' + o.data.order_no + ' 已取消', type: 'order', related_id: id }]);
-                loadOrders();
-            } else { alert('操作失败'); }
+            var result = await db.rpc('cancel_order', { p_order_id: id });
+            if (result.error || !result.data || !result.data.success) { alert(result.error?.message || result.data?.error || '取消失败'); return; }
+            loadOrders();
         }
 
         async function confirmReceive(id) {
-            if (!confirm('确认已收货？')) return;
-            var o = await db.from('orders').select('*').eq('id', id).single();
-            if (!o.data) return;
-            var { error } = await db.from('orders').update({ status: 'completed', completed_at: new Date().toISOString() }).eq('id', id);
-            if (!error) {
-                if (o.data.listing_id) await db.from('market_listings').update({ status: 'sold' }).eq('id', o.data.listing_id);
-
-                // 款项转入卖家钱包
-                try {
-                    var sellerWalletResult = await db.from('wallets').select('*').eq('user_id', o.data.seller_id).single();
-                    if (sellerWalletResult.data) {
-                        var sw = sellerWalletResult.data;
-                        var newBalance = parseFloat(sw.balance) + parseFloat(o.data.seller_amount);
-                        await db.from('wallets').update({
-                            balance: newBalance,
-                            total_income: parseFloat(sw.total_income) + parseFloat(o.data.seller_amount)
-                        }).eq('id', sw.id);
-                        await db.from('wallet_transactions').insert([{
-                            wallet_id: sw.id,
-                            order_id: id,
-                            type: 'income',
-                            amount: parseFloat(o.data.seller_amount),
-                            balance_after: newBalance,
-                            description: '出售「' + o.data.card_name + '」收入'
-                        }]);
-                    }
-                } catch (walletErr) {
-                    console.error('卖家钱包入账失败:', walletErr);
-                }
-
-                await db.from('notifications').insert([
-                    { user_id: o.data.seller_id, title: '交易完成', content: '订单 ' + o.data.order_no + ' 已完成，¥' + o.data.seller_amount + ' 已到账', type: 'order', related_id: id },
-                    { user_id: o.data.buyer_id, title: '交易完成', content: '订单 ' + o.data.order_no + ' 已完成', type: 'order', related_id: id }
-                ]);
-                loadOrders();
-            } else { alert('操作失败'); }
+            var result = await db.rpc('escrow_release_to_seller', { p_order_id: id });
+            if (result.error) { alert('确认收货失败: ' + result.error.message); return; }
+            if (!result.data || !result.data.success) { alert(result.data?.error || '确认收货失败'); return; }
+            loadOrders();
         }
 
         init();

@@ -1,0 +1,11 @@
+# Edge Function gateway policy for publishable/secret API key migration.
+# Each function below performs its own application-level authentication.
+
+[functions.ai-scan]
+verify_jwt = false
+
+[functions.payment-webhook-verify]
+verify_jwt = false
+
+[functions.price-updater]
+verify_jwt = false

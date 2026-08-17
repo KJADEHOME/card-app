@@ -173,40 +173,8 @@
         }
 
         async function submitOrder() {
-            if (!currentUser || !currentListing) return;
-            const name = document.getElementById('receiverName').value.trim();
-            const phone = document.getElementById('receiverPhone').value.trim();
-            const address = document.getElementById('receiverAddress').value.trim();
-            if (!name) { alert('请输入收件人姓名'); return; }
-            if (!phone || !/^1\d{10}$/.test(phone)) { alert('请输入正确的手机号码'); return; }
-            if (selectedShipping !== 'self' && !address) { alert('请输入收货地址'); return; }
-            const btn = document.getElementById('submitBtn');
-            btn.disabled = true; btn.textContent = '提交中...';
-            const cardPrice = currentListing.price;
-            const shipping = shippingFees[selectedShipping];
-            const total = cardPrice + shipping;
-            const platformFee = parseFloat((cardPrice * PLATFORM_FEE_RATE).toFixed(2));
-            const sellerAmount = parseFloat((cardPrice - platformFee).toFixed(2));
-            const orderNo = generateOrderNo();
-            try {
-                const { data, error } = await db.from('orders').insert([{
-                    order_no: orderNo, listing_id: listingId, buyer_id: currentUser.id, seller_id: currentListing.seller_id,
-                    card_name: currentListing.name, card_series: currentListing.series, card_rarity: currentListing.rarity,
-                    card_image_url: currentListing.image_url, card_price: cardPrice, total_amount: total, card_amount: cardPrice,
-                    shipping_fee: shipping, platform_fee: platformFee, seller_amount: sellerAmount,
-                    receiver_name: name, receiver_phone: phone, receiver_address: selectedShipping === 'self' ? '面交自取' : address,
-                    payment_method: 'balance', buyer_remark: document.getElementById('buyerRemark').value.trim(), status: 'pending_payment'
-                }]).select().single();
-                if (error) throw error;
-                await db.from('market_listings').update({ status: 'pending' }).eq('id', listingId);
-                await db.from('notifications').insert([{ user_id: currentListing.seller_id, title: '新订单通知', content: '有买家下单购买了「' + currentListing.name + '」，订单号：' + orderNo, type: 'order', related_id: data.id }]);
-                document.getElementById('orderNoText').textContent = orderNo;
-                document.getElementById('successModal').classList.add('show');
-                window._orderId = data.id;
-            } catch (err) {
-                alert('下单失败：' + (err.message || '请稍后重试'));
-                btn.disabled = false; btn.textContent = '提交订单';
-            }
+            alert('该页面使用已停用的旧交易模型，请从 Marketplace 重新进入商品并下单。');
+            window.location.href = 'marketplace.html';
         }
 
         function viewOrder() { if (window._orderId) window.location.href = 'order-detail.html?id=' + window._orderId; }

@@ -1,0 +1,15 @@
+const assert = require('assert');
+const fs = require('fs');
+const sql = fs.readFileSync('supabase/migrations/20260802113000_card_collection_quantity_upsert.sql','utf8');
+const page = fs.readFileSync('index.html','utf8');
+assert(sql.includes('complete_card_entry_with_quantity'));
+assert(sql.includes('(SELECT auth.uid()) <> p_user_id'));
+assert(sql.includes('p_quantity < 1 OR p_quantity > 1000'));
+assert(sql.includes('AFTER INSERT OR UPDATE OF quantity'));
+assert(sql.includes('portfolio_items_identity_key'));
+assert(sql.includes('SUM(COALESCE(uc.quantity, 1))'));
+assert(sql.includes('REVOKE ALL ON FUNCTION public.complete_card_entry('));
+assert(sql.includes("TG_OP = 'UPDATE'"));
+assert(page.includes("db.rpc('complete_card_entry_with_quantity'"));
+assert(page.includes('p_quantity:'));
+console.log('Card collection quantity contract tests passed');

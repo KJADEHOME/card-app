@@ -287,16 +287,33 @@
     </div>
 
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
-    <script src="risk-control.js"></script>
+    <script src="js/risk-control.js"></script>
     <script>
         const db = window.supabase.createClient('https://xybpcsmjjcnkjwfsuder.supabase.co', 'sb_publishable_DqgJ_yvf_q8IpAJ8xlMbYQ_a0sotaD7');
         
-        let uid = localStorage.getItem('uid');
+        let uid = null;
+
+        async function initializeAuthenticatedCollection() {
+            const { data, error } = await db.auth.getSession();
+            const session = !error && data ? data.session : null;
+
+            if (!session || !session.user) {
+                if (localStorage.getItem('isGuest')) {
+                    await load();
+                    return;
+                }
+                localStorage.removeItem('uid');
+                window.location.replace('login.html');
+                return;
+            }
+
+            uid = session.user.id;
+            localStorage.setItem('uid', uid);
+            await Promise.all([load(), loadUserPoints()]);
+        }
         
         // 检查登录
-        if (!uid && !localStorage.getItem('isGuest')) {
-            window.location.href = 'login.html';
-        }
+        // Authentication is resolved by initializeAuthenticatedCollection.
         
         // 加载收藏的卡牌
         async function load() {
@@ -672,8 +689,7 @@
         }
 
         // 页面加载时执行
-        load();
-        loadUserPoints();
+        initializeAuthenticatedCollection();
     </script>
 </body>
 </html>
