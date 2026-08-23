@@ -1,8 +1,11 @@
-const CACHE_NAME = 'cardrealm-v1';
+const CACHE_NAME = 'cardrealm-v2';
 const STATIC_ASSETS = [
     '/',
     '/index.html',
     '/login.html',
+    '/t1-launch.html',
+    '/assets/t1/homeground-2026.png',
+    '/assets/t1/dual-dynasty-2026.png',
     'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2'
 ];
 

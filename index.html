@@ -289,6 +289,12 @@
             padding: 2px 10px; border-radius: 10px;
             background: #FFF5F5; color: var(--rise);
         }
+        .t1-launch-strip { margin: 12px 15px 0; padding: 14px; border-radius: 16px; color: #fff; text-decoration: none; display: flex; align-items: center; gap: 12px; background: linear-gradient(135deg,#111 0%,#8b1119 58%,#e92e3b 100%); box-shadow: 0 8px 24px rgba(80,0,8,.18); }
+        .t1-launch-copy { flex: 1; min-width: 0; }
+        .t1-launch-kicker { font-size: 11px; opacity: .75; letter-spacing: .08em; text-transform: uppercase; }
+        .t1-launch-title { margin-top: 3px; font-size: 16px; font-weight: 800; }
+        .t1-launch-sub { margin-top: 4px; font-size: 11px; line-height: 1.45; opacity: .82; }
+        .t1-launch-arrow { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; flex: 0 0 auto; background: rgba(255,255,255,.16); }
     </style>
 </head>
 <body>
@@ -334,6 +340,15 @@
             <span class="market-badge" data-i18n="hero_market_eu">🇪🇺 Cardmarket EUR</span>
         </div>
     </div>
+
+    <a class="t1-launch-strip" href="t1-launch.html" aria-label="T1 2026 BAULT launch">
+        <div class="t1-launch-copy">
+            <div class="t1-launch-kicker" data-i18n="t1_kicker">2026 BAULT FIRST LOOK</div>
+            <div class="t1-launch-title" data-i18n="t1_title">T1 主场版 × 双雄对决 首发专题</div>
+            <div class="t1-launch-sub" data-i18n="t1_sub">查看盒规、稀有卡信息与首发进度</div>
+        </div>
+        <span class="t1-launch-arrow">→</span>
+    </a>
 
     <!-- Today Change Reminder -->
     <div class="today-reminder" id="todayReminder" onclick="window.location.href='my-assets.html'">
@@ -470,6 +485,9 @@
                 hero_market_us: '🇺🇸 TCGPlayer 美元价',
                 hero_market_cn: '🇨🇳 人民币参考价',
                 hero_market_eu: '🇪🇺 Cardmarket 欧元价',
+                t1_kicker: '2026 BAULT 首发',
+                t1_title: 'T1 主场版 × 双雄对决 首发专题',
+                t1_sub: '查看盒规、稀有卡信息与首发进度',
                 search_placeholder: '搜索卡牌名称或系列...',
                 sort_default: '默认',
                 sort_price_asc: '价格 低→高',
@@ -526,6 +544,9 @@
                 hero_market_us: '🇺🇸 TCGPlayer USD',
                 hero_market_cn: '🇨🇳 CNY Reference',
                 hero_market_eu: '🇪🇺 Cardmarket EUR',
+                t1_kicker: '2026 BAULT FIRST LOOK',
+                t1_title: 'T1 Homeground × Dual Dynasty Launch',
+                t1_sub: 'Explore box configuration, chase cards and launch updates',
                 search_placeholder: 'Search card name or series...',
                 sort_default: 'Default',
                 sort_price_asc: 'Price Low→High',
