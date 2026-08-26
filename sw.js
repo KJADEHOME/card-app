@@ -5,8 +5,7 @@ const STATIC_ASSETS = [
     '/login.html',
     '/t1-launch.html',
     '/assets/t1/homeground-2026.png',
-    '/assets/t1/dual-dynasty-2026.png',
-    'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2'
+    '/assets/t1/dual-dynasty-2026.png'
 ];
 
 // 安装时缓存静态资源
@@ -35,19 +34,23 @@ self.addEventListener('activate', (e) => {
 
 // 网络优先，离线用缓存
 self.addEventListener('fetch', (e) => {
-    // API 请求不缓存
-    if (e.request.url.includes('supabase.co')) {
+    const requestUrl = new URL(e.request.url);
+
+    // 只处理同源 GET 静态请求。支付/API POST、Supabase 和第三方资源全部直连网络。
+    if (e.request.method !== 'GET' || requestUrl.origin !== self.location.origin) {
         return;
     }
     
     e.respondWith(
         fetch(e.request)
             .then((response) => {
-                // 成功时更新缓存
-                const clone = response.clone();
-                caches.open(CACHE_NAME).then((cache) => {
-                    cache.put(e.request, clone);
-                });
+                // 仅缓存成功的同源基础响应，避免缓存错误页、重定向或不透明响应。
+                if (response.ok && response.type === 'basic') {
+                    const clone = response.clone();
+                    e.waitUntil(
+                        caches.open(CACHE_NAME).then((cache) => cache.put(e.request, clone))
+                    );
+                }
                 return response;
             })
             .catch(() => {

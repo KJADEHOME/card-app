@@ -4,7 +4,8 @@
   "description": "",
   "main": "service-worker.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "test": "node scripts/run-local-tests.js",
+    "test:remote": "node tests/e2e/test_cr0101_endpoint_boundaries.js"
   },
   "repository": {
     "type": "git",

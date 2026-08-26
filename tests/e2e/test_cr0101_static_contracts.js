@@ -6,10 +6,10 @@ const fs = require('fs');
 const read = (path) => fs.readFileSync(path, 'utf8');
 const login = read('login.html');
 const index = read('index.html');
-const portfolio = read('supabase/migrations/0021_asset_marketization.sql');
-const portfolioPrice = read('supabase/migrations/0026_portfolio_use_mark_price.sql');
+const portfolio = read('supabase/migrations/2024010100000021_asset_marketization.sql');
+const portfolioPrice = read('supabase/migrations/2024010100000026_portfolio_use_mark_price.sql');
 const marketplace = read('marketplace.html');
-const paymentEscrow = read('supabase/migrations/0034_tiered_market_system.sql');
+const paymentEscrow = read('supabase/migrations/2024010100000034_tiered_market_system_authoritative.sql');
 
 assert(login.includes('signUp('), 'registration call missing');
 assert(login.includes('signInWithPassword'), 'login call missing');

@@ -1,45 +1,49 @@
 ﻿<!doctype html>
-<html lang="en">
+<html lang="zh">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>CardRealm — Secure Sign In</title>
   <style>
-    *{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,sans-serif;background:linear-gradient(135deg,#667eea,#764ba2);min-height:100vh;display:grid;place-items:center;padding:20px}.box{background:#fff;border-radius:20px;padding:34px 28px;width:100%;max-width:390px;box-shadow:0 24px 60px rgba(0,0,0,.2)}h1{margin:0 0 6px;text-align:center}.lead,.note{color:#666;text-align:center}.tabs{display:flex;background:#f1f3f7;border-radius:12px;padding:4px;margin:24px 0 18px}.tab{flex:1;border:0;background:transparent;padding:11px;border-radius:9px;cursor:pointer}.tab.active{background:#fff;box-shadow:0 2px 8px rgba(0,0,0,.1)}.field{width:100%;padding:13px;border:2px solid #e2e5ec;border-radius:11px;font-size:15px;margin-bottom:12px}.field:focus{outline:none;border-color:#667eea}.row{display:flex;gap:8px}.row .field{flex:1}.btn{width:100%;padding:13px;border:0;border-radius:11px;background:#667eea;color:#fff;font-weight:700;cursor:pointer;margin-bottom:9px}.btn.secondary{background:#fff;color:#667eea;border:2px solid #667eea}.btn:disabled{opacity:.55;cursor:not-allowed}.msg{min-height:22px;text-align:center;font-size:13px;color:#c62828;margin:8px 0}.msg.success{color:#188038}.panel[hidden]{display:none}.note{font-size:12px;margin:8px 0 0}
+    *{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,sans-serif;background:linear-gradient(135deg,#667eea,#764ba2);min-height:100vh;display:grid;place-items:center;padding:20px}.box{background:#fff;border-radius:20px;padding:34px 28px;width:100%;max-width:390px;box-shadow:0 24px 60px rgba(0,0,0,.2);position:relative}.language{position:absolute;right:18px;top:16px;display:flex;gap:4px}.lang-btn{border:0;background:transparent;color:#667eea;padding:4px 6px;cursor:pointer;border-radius:6px}.lang-btn.active{background:#eef1ff;font-weight:700}h1{margin:0 0 6px;text-align:center}.lead,.note{color:#666;text-align:center}.tabs{display:flex;background:#f1f3f7;border-radius:12px;padding:4px;margin:24px 0 18px}.tab{flex:1;border:0;background:transparent;padding:11px;border-radius:9px;cursor:pointer}.tab.active{background:#fff;box-shadow:0 2px 8px rgba(0,0,0,.1)}.field{width:100%;padding:13px;border:2px solid #e2e5ec;border-radius:11px;font-size:15px;margin-bottom:12px}.field:focus{outline:none;border-color:#667eea}.row{display:flex;gap:8px}.row .field{flex:1}.btn{width:100%;padding:13px;border:0;border-radius:11px;background:#667eea;color:#fff;font-weight:700;cursor:pointer;margin-bottom:9px}.btn.secondary{background:#fff;color:#667eea;border:2px solid #667eea}.btn:disabled{opacity:.55;cursor:not-allowed}.msg{min-height:22px;text-align:center;font-size:13px;color:#c62828;margin:8px 0}.msg.success{color:#188038}.panel[hidden]{display:none}.note{font-size:12px;margin:8px 0 0}
   </style>
 </head>
 <body>
   <main class="box">
+    <div class="language" aria-label="Language">
+      <button class="lang-btn" data-lang="zh" type="button">中文</button>
+      <button class="lang-btn" data-lang="en" type="button">EN</button>
+    </div>
     <h1>CardRealm</h1>
-    <p class="lead">Secure account access</p>
+    <p class="lead" data-i18n="lead">安全登录</p>
     <div class="tabs" role="tablist">
-      <button class="tab active" id="phoneTab" type="button">Phone OTP</button>
-      <button class="tab" id="emailTab" type="button">Email</button>
+      <button class="tab active" id="phoneTab" type="button" data-i18n="phone_tab">手机验证码</button>
+      <button class="tab" id="emailTab" type="button" data-i18n="email_tab">邮箱</button>
     </div>
 
     <section class="panel" id="phonePanel">
-      <label for="phone">Mobile number</label>
+      <label for="phone" data-i18n="mobile">手机号码</label>
       <input class="field" id="phone" type="tel" inputmode="numeric" autocomplete="tel" maxlength="13" placeholder="13800138000">
       <div class="row">
-        <input class="field" id="otp" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="6-digit code">
-        <button class="btn secondary" id="sendOtp" type="button">Send code</button>
+        <input class="field" id="otp" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="6位验证码" data-i18n-placeholder="otp_placeholder">
+        <button class="btn secondary" id="sendOtp" type="button" data-i18n="send_code">发送验证码</button>
       </div>
-      <button class="btn" id="verifyOtp" type="button">Verify and sign in</button>
-      <p class="note">A verified one-time code is required. Phone numbers are never used as passwords.</p>
+      <button class="btn" id="verifyOtp" type="button" data-i18n="verify_signin">验证并登录</button>
+      <p class="note" data-i18n="phone_note">必须使用有效的一次性验证码，手机号不会作为密码使用。</p>
     </section>
 
     <section class="panel" id="emailPanel" hidden>
-      <label for="email">Email</label>
+      <label for="email" data-i18n="email">邮箱</label>
       <input class="field" id="email" type="email" autocomplete="email" maxlength="254" placeholder="you@example.com">
-      <label for="password">Password</label>
-      <input class="field" id="password" type="password" autocomplete="current-password" maxlength="128" placeholder="Password">
-      <button class="btn" id="emailSignIn" type="button">Sign in</button>
-      <button class="btn secondary" id="emailRegister" type="button">Create account</button>
-      <p class="note">New passwords require 12+ characters, upper/lowercase letters, a number, and a symbol.</p>
+      <label for="password" data-i18n="password">密码</label>
+      <input class="field" id="password" type="password" autocomplete="current-password" maxlength="128" placeholder="密码" data-i18n-placeholder="password">
+      <button class="btn" id="emailSignIn" type="button" data-i18n="signin">登录</button>
+      <button class="btn secondary" id="emailRegister" type="button" data-i18n="register">创建账号</button>
+      <p class="note" data-i18n="password_note">新密码至少12位，并包含大小写字母、数字和符号。</p>
     </section>
 
     <div class="msg" id="message" role="status" aria-live="polite"></div>
-    <button class="btn secondary" id="guest" type="button">Continue as guest</button>
+    <button class="btn secondary" id="guest" type="button" data-i18n="guest">游客浏览</button>
   </main>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
@@ -51,45 +55,54 @@
     const elements = Object.fromEntries(['phoneTab','emailTab','phonePanel','emailPanel','phone','otp','sendOtp','verifyOtp','email','password','emailSignIn','emailRegister','message','guest'].map(id=>[id,document.getElementById(id)]));
     let verifiedPhone = null;
     let cooldownTimer = null;
+    let currentLang = localStorage.getItem('cardrealm_lang') || 'zh';
+    const I18N = {
+      zh:{lead:'安全登录',phone_tab:'手机验证码',email_tab:'邮箱',mobile:'手机号码',otp_placeholder:'6位验证码',send_code:'发送验证码',verify_signin:'验证并登录',phone_note:'必须使用有效的一次性验证码，手机号不会作为密码使用。',email:'邮箱',password:'密码',signin:'登录',register:'创建账号',password_note:'新密码至少12位，并包含大小写字母、数字和符号。',guest:'游客浏览',retry:'{seconds}秒后重试',sending:'发送中…',sent:'验证码已发送。',verifying:'验证中…',signing_in:'登录中…',creating:'创建中…',created:'账号已创建，请先验证邮箱再登录。',invalid_otp:'验证码必须为6位数字。'},
+      en:{lead:'Secure account access',phone_tab:'Phone OTP',email_tab:'Email',mobile:'Mobile number',otp_placeholder:'6-digit code',send_code:'Send code',verify_signin:'Verify and sign in',phone_note:'A verified one-time code is required. Phone numbers are never used as passwords.',email:'Email',password:'Password',signin:'Sign in',register:'Create account',password_note:'New passwords require 12+ characters, upper/lowercase letters, a number, and a symbol.',guest:'Continue as guest',retry:'Retry in {seconds}s',sending:'Sending…',sent:'Verification code sent.',verifying:'Verifying…',signing_in:'Signing in…',creating:'Creating…',created:'Account created. Verify your email before signing in.',invalid_otp:'Verification code must contain 6 digits.'}
+    };
+
+    function t(key, params={}){let value=(I18N[currentLang]&&I18N[currentLang][key])||key;Object.keys(params).forEach(name=>{value=value.replace(`{${name}}`,params[name])});return value}
+    function applyLanguage(){document.documentElement.lang=currentLang;document.querySelectorAll('[data-i18n]').forEach(el=>{el.textContent=t(el.dataset.i18n)});document.querySelectorAll('[data-i18n-placeholder]').forEach(el=>{el.placeholder=t(el.dataset.i18nPlaceholder)});document.querySelectorAll('.lang-btn').forEach(el=>el.classList.toggle('active',el.dataset.lang===currentLang));updateCooldown()}
+    function switchLanguage(lang){currentLang=lang;localStorage.setItem('cardrealm_lang',lang);applyLanguage()}
 
     function message(text, success=false){elements.message.textContent=text;elements.message.classList.toggle('success',success)}
     function busy(button,state,label){button.disabled=state;if(label)button.textContent=label}
     function switchTab(tab){const phone=tab==='phone';elements.phonePanel.hidden=!phone;elements.emailPanel.hidden=phone;elements.phoneTab.classList.toggle('active',phone);elements.emailTab.classList.toggle('active',!phone);message('')}
     function redirectAfterLogin(){const requested=localStorage.getItem('redirectAfterLogin');localStorage.removeItem('redirectAfterLogin');location.href=AuthSecurity.safeRedirect(requested,'index.html')}
     function completeLogin(data){if(!data || !data.session || !data.user)throw new Error('Authenticated session was not created.');localStorage.setItem('uid',data.user.id);localStorage.removeItem('isGuest');redirectAfterLogin()}
-    function updateCooldown(){const remaining=sendCooldown.remaining();elements.sendOtp.disabled=remaining>0;elements.sendOtp.textContent=remaining>0?`Retry in ${remaining}s`:'Send code';if(remaining<=0&&cooldownTimer){clearInterval(cooldownTimer);cooldownTimer=null}}
+    function updateCooldown(){const remaining=sendCooldown.remaining();elements.sendOtp.disabled=remaining>0;elements.sendOtp.textContent=remaining>0?t('retry',{seconds:remaining}):t('send_code');if(remaining<=0&&cooldownTimer){clearInterval(cooldownTimer);cooldownTimer=null}}
 
     async function sendOtp(){
       if(!sendCooldown.ready())return;
       try{
-        const phone=AuthSecurity.normalizeChinaPhone(elements.phone.value);busy(elements.sendOtp,true,'Sending…');message('');
+        const phone=AuthSecurity.normalizeChinaPhone(elements.phone.value);busy(elements.sendOtp,true,t('sending'));message('');
         const {error}=await db.auth.signInWithOtp({ phone, options:{shouldCreateUser:true} });
-        if(error)throw error;verifiedPhone=phone;sendCooldown.start();updateCooldown();cooldownTimer=setInterval(updateCooldown,1000);message('Verification code sent.',true);
-      }catch(error){message(AuthSecurity.publicError(error));elements.sendOtp.disabled=false;elements.sendOtp.textContent='Send code'}
+        if(error)throw error;verifiedPhone=phone;sendCooldown.start();updateCooldown();cooldownTimer=setInterval(updateCooldown,1000);message(t('sent'),true);
+      }catch(error){message(AuthSecurity.publicError(error));elements.sendOtp.disabled=false;elements.sendOtp.textContent=t('send_code')}
     }
 
     async function verifyOtp(){
       try{
-        const phone=verifiedPhone||AuthSecurity.normalizeChinaPhone(elements.phone.value),token=elements.otp.value.trim();if(!/^\d{6}$/.test(token))throw new Error('Verification code must contain 6 digits.');busy(elements.verifyOtp,true,'Verifying…');message('');
+        const phone=verifiedPhone||AuthSecurity.normalizeChinaPhone(elements.phone.value),token=elements.otp.value.trim();if(!/^\d{6}$/.test(token))throw new Error(t('invalid_otp'));busy(elements.verifyOtp,true,t('verifying'));message('');
         const {data,error}=await db.auth.verifyOtp({ phone, token, type:'sms' });if(error)throw error;completeLogin(data);
-      }catch(error){message(AuthSecurity.publicError(error));busy(elements.verifyOtp,false,'Verify and sign in')}
+      }catch(error){message(AuthSecurity.publicError(error));busy(elements.verifyOtp,false,t('verify_signin'))}
     }
 
     async function emailSignIn(){
       try{
-        const email=AuthSecurity.normalizeEmail(elements.email.value),password=elements.password.value;busy(elements.emailSignIn,true,'Signing in…');message('');
+        const email=AuthSecurity.normalizeEmail(elements.email.value),password=elements.password.value;busy(elements.emailSignIn,true,t('signing_in'));message('');
         const {data,error}=await db.auth.signInWithPassword({email,password});if(error)throw error;completeLogin(data);
-      }catch(error){message(AuthSecurity.publicError(error));busy(elements.emailSignIn,false,'Sign in')}
+      }catch(error){message(AuthSecurity.publicError(error));busy(elements.emailSignIn,false,t('signin'))}
     }
 
     async function emailRegister(){
       try{
-        const email=AuthSecurity.normalizeEmail(elements.email.value),password=elements.password.value,policy=AuthSecurity.validatePassword(password);if(!policy.valid)throw new Error(policy.message);busy(elements.emailRegister,true,'Creating…');message('');
-        const {data,error}=await db.auth.signUp({email,password});if(error)throw error;if(data.session)completeLogin(data);else message('Account created. Verify your email before signing in.',true);
-      }catch(error){message(error.message&&error.message.startsWith('Use at least')?error.message:AuthSecurity.publicError(error));busy(elements.emailRegister,false,'Create account')}
+        const email=AuthSecurity.normalizeEmail(elements.email.value),password=elements.password.value,policy=AuthSecurity.validatePassword(password);if(!policy.valid)throw new Error(policy.message);busy(elements.emailRegister,true,t('creating'));message('');
+        const {data,error}=await db.auth.signUp({email,password});if(error)throw error;if(data.session)completeLogin(data);else message(t('created'),true);
+      }catch(error){message(error.message&&error.message.startsWith('Use at least')?error.message:AuthSecurity.publicError(error));busy(elements.emailRegister,false,t('register'))}
     }
 
-    elements.phoneTab.addEventListener('click',()=>switchTab('phone'));elements.emailTab.addEventListener('click',()=>switchTab('email'));elements.sendOtp.addEventListener('click',sendOtp);elements.verifyOtp.addEventListener('click',verifyOtp);elements.emailSignIn.addEventListener('click',emailSignIn);elements.emailRegister.addEventListener('click',emailRegister);elements.password.addEventListener('keydown',event=>{if(event.key==='Enter')emailSignIn()});elements.guest.addEventListener('click',()=>{localStorage.setItem('isGuest','true');location.href='index.html'});
+    elements.phoneTab.addEventListener('click',()=>switchTab('phone'));elements.emailTab.addEventListener('click',()=>switchTab('email'));elements.sendOtp.addEventListener('click',sendOtp);elements.verifyOtp.addEventListener('click',verifyOtp);elements.emailSignIn.addEventListener('click',emailSignIn);elements.emailRegister.addEventListener('click',emailRegister);elements.password.addEventListener('keydown',event=>{if(event.key==='Enter')emailSignIn()});elements.guest.addEventListener('click',()=>{localStorage.setItem('isGuest','true');location.href='index.html'});document.querySelectorAll('.lang-btn').forEach(button=>button.addEventListener('click',()=>switchLanguage(button.dataset.lang)));applyLanguage();
   </script>
 </body>
 </html>

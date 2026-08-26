@@ -10,8 +10,10 @@
  *   PaymentClient.confirmReceipt(orderId)
  */
 const PaymentClient = {
-    // 支付服务地址（部署时改为实际域名）
-    baseUrl: window.PAYMENT_SERVER_URL || 'http://localhost:3001',
+    // 支付服务地址必须由受控运行时配置显式注入；生产环境禁止回退到 localhost。
+    baseUrl: typeof window.PAYMENT_SERVER_URL === 'string'
+        ? window.PAYMENT_SERVER_URL.replace(/\/$/, '')
+        : '',
 
     /**
      * 获取当前用户 access token
@@ -27,6 +29,9 @@ const PaymentClient = {
      * 统一请求封装
      */
     async request(path, options = {}) {
+        if (!this.baseUrl || !/^https:\/\//i.test(this.baseUrl)) {
+            throw new Error('支付服务尚未配置，请联系管理员');
+        }
         const token = await this.getToken();
         const res = await fetch(this.baseUrl + path, {
             ...options,
